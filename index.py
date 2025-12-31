@@ -287,6 +287,9 @@ def print_results_table(results):
     # Sort by score (best to worst)
     sorted_results = sorted(results, key=lambda x: x.get("Score", 0) or 0, reverse=True)
 
+    # Check if we have STR metrics
+    has_str_metrics = any(r.get("STR_Metrics") for r in sorted_results)
+
     # Prepare table data with truncated fields for display
     table_data = []
     for i, r in enumerate(sorted_results, 1):
@@ -299,40 +302,48 @@ def print_results_table(results):
         else:
             verdict_display = verdict
 
-        # Truncate address and analysis for display
+        # Truncate address
         address = r.get("Address", "Unknown")
-        if len(address) > 30:
-            address = address[:27] + "..."
-
-        analysis = r.get("Analysis", "")
-        if analysis and len(analysis) > 50:
-            analysis = analysis[:47] + "..."
+        if len(address) > 25:
+            address = address[:22] + "..."
 
         # Format price
         price = r.get("Price")
         if price:
             try:
-                # Handle if price is already a number
                 price_num = float(str(price).replace("$", "").replace(",", ""))
-                price_str = f"${price_num:,.0f}"
+                price_str = f"${price_num/1000:.0f}k"
             except (ValueError, TypeError):
                 price_str = str(price)
         else:
             price_str = "N/A"
 
-        table_data.append([
-            i,
-            address,
-            price_str,
-            r.get("Score", "N/A"),
-            verdict_display,
-            analysis or "N/A"
-        ])
+        row = [i, address, price_str, r.get("Score", "N/A"), verdict_display]
 
-    headers = ["#", "Address", "Price", "Score", "Verdict", "Analysis"]
+        # Add STR metrics if available
+        if has_str_metrics:
+            metrics = r.get("STR_Metrics") or {}
+            cash_flow = metrics.get("monthly_cash_flow")
+            coc = metrics.get("cash_on_cash_return")
+            dscr = metrics.get("dscr")
+
+            cf_str = f"${cash_flow:,.0f}" if cash_flow else "N/A"
+            coc_str = f"{coc:.1f}%" if coc else "N/A"
+            dscr_str = f"{dscr:.2f}" if dscr else "N/A"
+
+            row.extend([cf_str, coc_str, dscr_str])
+
+        table_data.append(row)
+
+    if has_str_metrics:
+        headers = ["#", "Address", "Price", "Score", "Verdict", "Mo.CF", "CoC", "DSCR"]
+    else:
+        headers = ["#", "Address", "Price", "Score", "Verdict"]
 
     print("\n" + "=" * 100)
     print("ANALYSIS RESULTS (Ranked Best to Worst)")
+    if has_str_metrics:
+        print("Mo.CF = Monthly Cash Flow | CoC = Cash-on-Cash Return | DSCR = Debt Service Coverage Ratio")
     print("=" * 100)
     print(tabulate(table_data, headers=headers, tablefmt="simple"))
     print("=" * 100 + "\n")
@@ -351,7 +362,13 @@ def save_results(results, config):
     filename = config["output"]["filename_template"].format(location=location)
     output_path = output_dir / filename
 
-    df = pd.DataFrame(results)
+    # Remove STR_Metrics dict for CSV (it's already flattened into separate columns)
+    csv_results = []
+    for r in results:
+        csv_row = {k: v for k, v in r.items() if k != "STR_Metrics"}
+        csv_results.append(csv_row)
+
+    df = pd.DataFrame(csv_results)
     df = df.sort_values(by="Score", ascending=False)
     df.to_csv(output_path, index=False)
 
@@ -567,14 +584,33 @@ def main(config_path="config.yaml", skip_to_analysis=False, reset_all=False):
             continue
 
         ai_data = listing_data.get("analysis", {})
-        results.append({
+        str_metrics = ai_data.get("str_metrics", {})
+
+        result = {
             "Address": listing_data.get("address"),
             "Price": listing_data.get("price"),
             "Verdict": ai_data.get("verdict"),
             "Score": ai_data.get("score"),
             "Analysis": ai_data.get("analysis"),
             "URL": listing_data.get("url"),
-        })
+            "STR_Metrics": str_metrics,
+        }
+
+        # Flatten STR metrics for CSV
+        if str_metrics:
+            result["Nightly_Rate"] = str_metrics.get("nightly_rate_estimate")
+            result["Occupancy"] = str_metrics.get("occupancy_estimate")
+            result["Gross_Revenue"] = str_metrics.get("gross_annual_revenue")
+            result["NOI"] = str_metrics.get("noi")
+            result["Cap_Rate"] = str_metrics.get("cap_rate")
+            result["Monthly_Mortgage"] = str_metrics.get("monthly_mortgage")
+            result["Monthly_Cash_Flow"] = str_metrics.get("monthly_cash_flow")
+            result["Annual_Cash_Flow"] = str_metrics.get("annual_cash_flow")
+            result["Cash_on_Cash"] = str_metrics.get("cash_on_cash_return")
+            result["DSCR"] = str_metrics.get("dscr")
+            result["Break_Even_Occupancy"] = str_metrics.get("break_even_occupancy")
+
+        results.append(result)
 
     # Summary stats
     total = len(listings_db)
@@ -598,14 +634,19 @@ def show_results(config_path="config.yaml"):
             continue
 
         ai_data = listing_data.get("analysis", {})
-        results.append({
+        str_metrics = ai_data.get("str_metrics", {})
+
+        result = {
             "Address": listing_data.get("address"),
             "Price": listing_data.get("price"),
             "Verdict": ai_data.get("verdict"),
             "Score": ai_data.get("score"),
             "Analysis": ai_data.get("analysis"),
             "URL": listing_data.get("url"),
-        })
+            "STR_Metrics": str_metrics,
+        }
+
+        results.append(result)
 
     if not results:
         print("No evaluated listings found. Run the scraper first.")

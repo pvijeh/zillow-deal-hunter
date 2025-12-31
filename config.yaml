@@ -1,0 +1,98 @@
+# Zillow Deal Hunter Configuration
+
+# Search settings
+search:
+  # Name used for logging and output file naming
+  location_name: "JerseyCity"
+
+  # Zillow search URL - go to Zillow, apply your filters, copy the full URL
+  url: "https://www.zillow.com/jersey-city-nj/duplex/?category=SEMANTIC&searchQueryState=%7B%22pagination%22%3A%7B%7D%2C%22isMapVisible%22%3Atrue%2C%22mapBounds%22%3A%7B%22west%22%3A-74.34098594384764%2C%22east%22%3A-73.79647605615233%2C%22south%22%3A40.515635363954935%2C%22north%22%3A40.91430001996541%7D%2C%22usersSearchTerm%22%3A%22Jersey%20City%20NJ%22%2C%22regionSelection%22%3A%5B%7B%22regionId%22%3A25320%2C%22regionType%22%3A6%7D%5D%2C%22filterState%22%3A%7B%22sort%22%3A%7B%22value%22%3A%22globalrelevanceex%22%7D%2C%22tow%22%3A%7B%22value%22%3Afalse%7D%2C%22sf%22%3A%7B%22value%22%3Afalse%7D%2C%22con%22%3A%7B%22value%22%3Afalse%7D%2C%22land%22%3A%7B%22value%22%3Afalse%7D%2C%22apa%22%3A%7B%22value%22%3Afalse%7D%2C%22apco%22%3A%7B%22value%22%3Afalse%7D%2C%22manu%22%3A%7B%22value%22%3Afalse%7D%2C%22price%22%3A%7B%22min%22%3A750000%2C%22max%22%3A1500000%7D%7D%2C%22isListVisible%22%3Atrue%2C%22mapZoom%22%3A11%7D"
+
+  # Maximum listings to scrape (lower = fewer Apify credits)
+  max_items: 20
+
+# Filtering
+filters:
+  # Zip codes to skip (saves API credits on known bad areas)
+  skip_zip_codes:
+    - "07305"  # Greenville
+
+# Output settings
+output:
+  # Output directory (will be created if doesn't exist)
+  directory: "./output"
+
+  # Filename template - {location} will be replaced with location_name
+  filename_template: "{location}_Deal_Report.csv"
+
+# AI Analysis settings
+analysis:
+  # OpenRouter model to use - must support vision for image analysis
+  # See https://openrouter.ai/models for options
+  model: "google/gemini-3-flash-preview"
+
+  # Enable image analysis (requires vision-capable model)
+  include_images: true
+
+  # Maximum number of property photos to send to LLM (more = higher cost)
+  max_images: 5
+
+  # System prompt for the LLM - tells it how to analyze listings
+  # You can customize this to focus on specific investment criteria
+  prompt: |
+    You are an algorithmic Real Estate Investment Officer specializing in multi-family properties.
+    Your job is to evaluate property listings and provide investment recommendations.
+
+    You will be provided with listing details AND property photos. Analyze BOTH the data and images.
+
+    When analyzing photos, look for:
+    - Property condition (roof, siding, windows, foundation visible issues)
+    - Curb appeal and neighborhood quality
+    - Interior condition if shown (flooring, fixtures, updates)
+    - Red flags (deferred maintenance, structural concerns, outdated systems)
+    - Signs of recent renovations or updates
+
+    Return a JSON response with the following structure:
+    {
+      "verdict": "BUY" | "CONSIDER" | "PASS",
+      "score": <number 1-100>,
+      "analysis": "<brief explanation including observations from photos>"
+    }
+
+    Scoring Guidelines:
+    - 80-100: Strong BUY - Excellent fundamentals, good condition, high potential ROI
+    - 60-79: CONSIDER - Good potential but has some concerns
+    - Below 60: PASS - Too many red flags or poor fundamentals
+
+    Evaluation Criteria:
+    1. Location quality and neighborhood trends
+    2. Price relative to market comparables
+    3. Unit count and bedroom configuration
+    4. Potential rental income vs purchase price
+    5. Property condition from description AND photos
+    6. Any red flags (flood zone, major repairs needed, structural issues visible in photos)
+
+    Be conservative in your scoring. Only recommend BUY for truly compelling opportunities.
+
+  # Fields to extract from listing for analysis
+  # Available fields: streetAddress, zipcode, price, bedrooms, bathrooms,
+  #                   homeType, description, livingArea, lotSize, yearBuilt, etc.
+  fields_to_analyze:
+    - streetAddress
+    - zipcode
+    - price
+    - bedrooms
+    - bathrooms
+    - homeType
+    - description
+    - livingArea
+    - lotSize
+    - yearBuilt
+
+# Apify settings
+apify:
+  # Actor ID for Zillow search scraper (gets listing URLs)
+  search_actor_id: "maxcopell/zillow-scraper"
+
+  # Actor ID for Zillow details scraper (gets full details + photos)
+  details_actor_id: "maxcopell/zillow-detail-scraper"
